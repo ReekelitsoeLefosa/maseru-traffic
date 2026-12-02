@@ -304,6 +304,9 @@ def ingest(body: Ingest):
         elif e.get("type") == "occupancy":
             analytics.record_occupancy(iid, max(0.0, float(e.get("value", 0))), ts=ts)
             accepted += 1
+        elif e.get("type") == "speed" and 0 < float(e.get("value", 0)) < 200:
+            analytics.record_speed(iid, float(e["value"]), str(e.get("approach", "main"))[:20], ts=ts)
+            accepted += 1
     return {"accepted": accepted}
 
 

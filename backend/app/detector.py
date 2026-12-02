@@ -52,6 +52,7 @@ class CameraWorker(threading.Thread):
         self.status = {"state": "starting", "fps": 0.0, "error": None, "model": config.YOLO_MODEL.replace("\\", "/").rsplit("/", 1)[-1]}
         self.line_counts: Counter = Counter()
         self._prev_side: dict = {}
+        self._zone_first: dict = {}     # (track, speed zone) -> (first line crossed, time)
         self._counted: set = set()
         self._track_cats: dict[int, Counter] = {}
         self._last_seen: dict[int, float] = {}
@@ -142,6 +143,7 @@ class CameraWorker(threading.Thread):
                     cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
                     start_wall, frame_idx = time.time(), 0
                     self._prev_side.clear()
+                    self._zone_first.clear()
                     self._counted.clear()
                     continue
                 self.status.update(state="reconnecting")
@@ -215,6 +217,28 @@ class CameraWorker(threading.Thread):
                         self.line_counts[line.get("approach", f"L{i}")] += 1
                         analytics.record_crossing(self.iid, cat, line.get("approach", f"L{i}"), direction)
 
+                    # speed zones: time between crossing the two lines of a zone (either order) = speed
+                    t_obs = frame_idx / vid_fps if is_file else now    # video time: right even when we lag
+                    for zi, z in enumerate(self.cfg.get("speed_zones", [])):
+                        for k in ("entry", "exit"):
+                            q = z[k]
+                            p1, p2 = (q[0] * w, q[1] * h), (q[2] * w, q[3] * h)
+                            side = _side(p1, p2, pt)
+                            key = (tid, "zone", zi, k)
+                            prev = self._prev_side.get(key)
+                            self._prev_side[key] = side
+                            if prev is None or prev * side >= 0 or not _within_segment(p1, p2, pt):
+                                continue
+                            first = self._zone_first.get((tid, zi))
+                            if first is None:
+                                self._zone_first[(tid, zi)] = (k, t_obs)
+                            elif first[0] not in (k, "done"):
+                                dt = t_obs - first[1]
+                                if dt > 0.2:
+                                    analytics.record_speed(self.iid, round(z["distance_m"] / dt * 3.6, 1),
+                                                           z.get("approach", "main"))
+                                self._zone_first[(tid, zi)] = ("done", t_obs)
+
                     color = COLORS.get(cat, (255, 255, 255))
                     cv2.rectangle(frame, (int(x1), int(y1)), (int(x2), int(y2)), color, 2)
                     cv2.putText(frame, f"{CATEGORY_LABELS.get(cat, cat)} #{tid}", (int(x1), int(y1) - 6),
@@ -226,6 +250,8 @@ class CameraWorker(threading.Thread):
                 self._track_cats.pop(tid, None)
                 for k in [k for k in self._prev_side if k[0] == tid]:
                     self._prev_side.pop(k, None)
+                for k in [k for k in self._zone_first if k[0] == tid]:
+                    self._zone_first.pop(k, None)
                 self._counted = {k for k in self._counted if k[0] != tid}
 
             if now - last_occ >= 1.0:
@@ -234,6 +260,9 @@ class CameraWorker(threading.Thread):
 
             for x1, y1, x2, y2 in self.cfg.get("ignore", []):   # grey dashed-look box = ignored area
                 cv2.rectangle(frame, (int(x1 * w), int(y1 * h)), (int(x2 * w), int(y2 * h)), (128, 128, 128), 1)
+            for z in self.cfg.get("speed_zones", []):          # speed-zone lines in yellow
+                for q in (z["entry"], z["exit"]):
+                    cv2.line(frame, (int(q[0] * w), int(q[1] * h)), (int(q[2] * w), int(q[3] * h)), (0, 215, 255), 2)
             for p1, p2, line in lines_px:
                 cv2.line(frame, tuple(map(int, p1)), tuple(map(int, p2)), (0, 0, 255), 3)
                 label = f"{line.get('approach', '?')}: {self.line_counts[line.get('approach', '?')]}"

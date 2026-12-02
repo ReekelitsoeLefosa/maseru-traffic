@@ -90,7 +90,7 @@ function render() {
   $("#levelCard").style.borderLeftColor = color;
   $("#gaugeFill").style.width = Math.min(100, s.score * 100) + "%";
   $("#gaugeFill").style.background = color;
-  $("#sourceTag").textContent = `Load ${Math.round(s.score * 100)}% of capacity · ${s.source === "camera" ? "📹 live camera" : "simulated data"} · ${s.total_today} vehicles today`;
+  $("#sourceTag").textContent = `Load ${Math.round(s.score * 100)}% of capacity · ${s.speed_kmh != null ? `average speed ${Math.round(s.speed_kmh)} km/h · ` : ""}${s.source === "camera" ? "📹 live camera" : "simulated data"} · ${s.total_today} vehicles today`;
   $("#kTotal").textContent = s.rolling_5min_total;
   $("#kPT").textContent = s.public_transport;
   $("#kHour").textContent = s.vehicles_per_hour;
