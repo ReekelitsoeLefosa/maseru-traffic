@@ -25,6 +25,7 @@ CATEGORY_LABELS = {
 PUBLIC_TRANSPORT = {"sedan_taxi", "minibus_taxi", "bus"}
 
 LEVELS = [(0.4, "LOW"), (0.7, "MODERATE"), (0.9, "HEAVY"), (float("inf"), "SEVERE")]
+QUEUE_CONFIRM = 0.5   # vehicles in view / jam level needed before flow alone may rate HEAVY or SEVERE
 LEVEL_TEXT = {
     "LOW": "Free flowing",
     "MODERATE": "Moderate traffic",
@@ -67,6 +68,10 @@ class IntersectionStats:
     def score(self, count: int, occ: float) -> float:
         flow_ratio = count / self.meta["capacity"]
         density_ratio = occ / self.meta["jam_occ"]
+        # high flow with few vehicles in view is busy free flow, not a jam (Greenshields): flow alone may
+        # reach MODERATE at most; HEAVY/SEVERE need the vehicles in view to confirm a queue
+        if density_ratio < QUEUE_CONFIRM:
+            flow_ratio = min(flow_ratio, LEVELS[1][0] - 0.001)
         return round(max(flow_ratio, density_ratio), 3)
 
     def snapshot(self) -> dict:
